@@ -25,17 +25,18 @@ class ArtefactEffectsManager
 	string GetDefaultConfigJson()
 	{
 		string s = "{\"tickIntervalSeconds\":1,\"artefacts\":[";
-		s = s + "{\"className\":\"MH_ART_BloodStone_Redux\",\"enablehealth\":1,\"health\":0,\"enableblood\":1,\"blood\":0,\"enableshock\":1,\"shock\":0,\"enablefood\":1,\"food\":0,\"enablewater\":1,\"water\":0,\"drainQty\":3},";
-		s = s + "{\"className\":\"MH_ART_GoldFish_Redux\",\"enablehealth\":1,\"health\":0,\"enableblood\":1,\"blood\":0,\"enableshock\":1,\"shock\":0,\"enablefood\":1,\"food\":0,\"enablewater\":1,\"water\":0,\"drainQty\":3},";
-		s = s + "{\"className\":\"MH_ART_Kristal_Redux\",\"enablehealth\":1,\"health\":0,\"enableblood\":1,\"blood\":0,\"enableshock\":1,\"shock\":0,\"enablefood\":1,\"food\":0,\"enablewater\":1,\"water\":0,\"drainQty\":3},";
-		s = s + "{\"className\":\"MH_ART_Battery_Redux\",\"enablehealth\":1,\"health\":0,\"enableblood\":1,\"blood\":0,\"enableshock\":1,\"shock\":0,\"enablefood\":1,\"food\":0,\"enablewater\":1,\"water\":0,\"drainQty\":3},";
-		s = s + "{\"className\":\"MH_ART_Busi_Redux\",\"enablehealth\":1,\"health\":0,\"enableblood\":1,\"blood\":0,\"enableshock\":1,\"shock\":0,\"enablefood\":1,\"food\":0,\"enablewater\":1,\"water\":0,\"drainQty\":3},";
-		s = s + "{\"className\":\"MH_ART_FireBall_Redux\",\"enablehealth\":1,\"health\":0,\"enableblood\":1,\"blood\":0,\"enableshock\":1,\"shock\":0,\"enablefood\":1,\"food\":0,\"enablewater\":1,\"water\":0,\"drainQty\":3},";
-		s = s + "{\"className\":\"MH_ART_Gravi_Redux\",\"enablehealth\":1,\"health\":0,\"enableblood\":1,\"blood\":0,\"enableshock\":1,\"shock\":0,\"enablefood\":1,\"food\":0,\"enablewater\":1,\"water\":0,\"drainQty\":3},";
-		s = s + "{\"className\":\"MH_ART_Soul_Redux\",\"enablehealth\":1,\"health\":0,\"enableblood\":1,\"blood\":0,\"enableshock\":1,\"shock\":0,\"enablefood\":1,\"food\":0,\"enablewater\":1,\"water\":0,\"drainQty\":3},";
-		s = s + "{\"className\":\"MH_ART_Meduza_Redux\",\"enablehealth\":1,\"health\":0,\"enableblood\":1,\"blood\":0,\"enableshock\":1,\"shock\":0,\"enablefood\":1,\"food\":0,\"enablewater\":1,\"water\":0,\"drainQty\":3},";
-		s = s + "{\"className\":\"MH_ART_Monolith_Redux\",\"enablehealth\":1,\"health\":0,\"enableblood\":1,\"blood\":0,\"enableshock\":1,\"shock\":0,\"enablefood\":1,\"food\":0,\"enablewater\":1,\"water\":0,\"drainQty\":3},";
-		s = s + "{\"className\":\"MH_ART_Compas_Redux\",\"enablehealth\":1,\"health\":0,\"enableblood\":1,\"blood\":0,\"enableshock\":1,\"shock\":0,\"enablefood\":1,\"food\":0,\"enablewater\":1,\"water\":0,\"drainQty\":3}";
+		string blk = "\"enablehealth\":1,\"health\":0,\"enableblood\":1,\"blood\":0,\"enableshock\":1,\"shock\":0,\"enablefood\":1,\"food\":0,\"enablewater\":1,\"water\":0,\"drainQty\":3,\"radiation\":0,\"radiationReduction\":0,\"stamina\":0,\"sepsisChance\":0,\"sepsisAmount\":0,\"hydration\":0";
+		s = s + "{\"className\":\"MH_ART_BloodStone_Redux\"," + blk + "},";
+		s = s + "{\"className\":\"MH_ART_GoldFish_Redux\"," + blk + "},";
+		s = s + "{\"className\":\"MH_ART_Kristal_Redux\"," + blk + "},";
+		s = s + "{\"className\":\"MH_ART_Battery_Redux\"," + blk + "},";
+		s = s + "{\"className\":\"MH_ART_Busi_Redux\"," + blk + "},";
+		s = s + "{\"className\":\"MH_ART_FireBall_Redux\"," + blk + "},";
+		s = s + "{\"className\":\"MH_ART_Gravi_Redux\"," + blk + "},";
+		s = s + "{\"className\":\"MH_ART_Soul_Redux\"," + blk + "},";
+		s = s + "{\"className\":\"MH_ART_Meduza_Redux\"," + blk + "},";
+		s = s + "{\"className\":\"MH_ART_Monolith_Redux\"," + blk + "},";
+		s = s + "{\"className\":\"MH_ART_Compas_Redux\"," + blk + "}";
 		s = s + "]}";
 		return s;
 	}
@@ -113,9 +114,45 @@ class ArtefactEffectsManager
 		if (effects.enableshock != 0 && effects.shock != 0)
 			player.AddHealth("GlobalHealth", "Shock", effects.shock * qty);
 
-		// Food (Energy) et Water : API non exposée sur PlayerBase en 1.28 (pas de GetStatObject/Add).
-		// Les champs enablefood, food, enablewater, water restent dans le JSON pour compatibilité ;
-		// ils pourront être réactivés si une API script est documentée pour modifier ENERGY/WATER.
+		// Terje Radiation : malus (ajout) et bonus (réduction)
+		if (player.GetTerjeStats() != null)
+		{
+			if (effects.radiation != 0)
+				player.AddTerjeRadiation(effects.radiation * qty);
+			if (effects.radiationReduction != 0)
+			{
+				float acc = player.GetTerjeStats().GetRadiationAccumulated();
+				player.GetTerjeStats().SetRadiationAccumulated(Math.Max(0, acc - effects.radiationReduction * qty));
+			}
+			// Terje Medicine : septicémie (tirage au sort par tick)
+			if (effects.sepsisChance > 0 && effects.sepsisAmount > 0 && Math.RandomFloat(0, 100) < effects.sepsisChance)
+			{
+				float v = player.GetTerjeStats().GetSepsisValue() + effects.sepsisAmount * qty;
+				player.GetTerjeStats().SetSepsisValue(v);
+			}
+		}
+
+		// Stamina : GetStatStamina() retourne un objet stat (Get/Set/GetMax), pas de variable typée pour éviter erreur template
+		if (effects.stamina != 0 && player.GetStatStamina() != null)
+		{
+			float s = player.GetStatStamina().Get();
+			float maxSta = player.GetStatStamina().GetMax();
+			player.GetStatStamina().Set(Math.Clamp(s + effects.stamina * qty, 0, maxSta));
+		}
+
+		// Hydratation : delta eau (négatif = déshydratation)
+		if (effects.hydration != 0 && player.GetStatWater() != null)
+		{
+			float w = player.GetStatWater().Get();
+			float maxWat = player.GetStatWater().GetMax();
+			player.GetStatWater().Set(Math.Clamp(w + effects.hydration * qty, 0, maxWat));
+		}
+
+		// Food (Energy) et Water (legacy) : via AddHealth si supporté
+		if (effects.enablefood != 0 && effects.food != 0)
+			player.AddHealth("GlobalHealth", "Energy", effects.food * qty);
+		if (effects.enablewater != 0 && effects.water != 0)
+			player.AddHealth("GlobalHealth", "Water", effects.water * qty);
 	}
 
 	void ServerTick()
