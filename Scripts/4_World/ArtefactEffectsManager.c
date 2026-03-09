@@ -1,8 +1,3 @@
-// Manager qui charge le JSON et applique les effets des artefacts (artefact en main uniquement).
-// S'exécute côté serveur. Ne modifie pas Artefact_Redux.
-// Le dossier profile/CustomArtefactReduxFREE et le JSON sont créés automatiquement si absents.
-
-// Singleton / module pour charger la config et fournir les données
 class ArtefactEffectsManager
 {
 	static const string CONFIG_DIR = "$profile:CustomArtefactReduxFREE";
@@ -25,7 +20,7 @@ class ArtefactEffectsManager
 	string GetDefaultConfigJson()
 	{
 		string s = "{\"tickIntervalSeconds\":1,\"artefacts\":[";
-		string blk = "\"enablehealth\":1,\"health\":0,\"enableblood\":1,\"blood\":0,\"enableshock\":1,\"shock\":0,\"enablefood\":1,\"food\":0,\"enablewater\":1,\"water\":0,\"drainQty\":3,\"radiation\":0,\"radiationReduction\":0,\"stamina\":0,\"sepsisChance\":0,\"sepsisAmount\":0,\"hydration\":0";
+		string blk = "\"enablehealth\":1,\"health\":0,\"enableblood\":1,\"blood\":0,\"enableshock\":1,\"shock\":0,\"enablefood\":1,\"food\":0,\"enablewater\":1,\"water\":0,\"drainQty\":3,\"radiation\":0,\"radiationReduction\":0,\"stamina\":0,\"sepsisAmount\":0,\"pain\":0,\"influenza\":0,\"overdose\":0,\"poison\":0,\"biohazard\":0,\"zVirus\":0,\"contusion\":0,\"hematomas\":0,\"mind\":0,\"sleeping\":0,\"rabies\":0,\"stubWounds\":0,\"viscera\":-1,\"painLevel\":-1";
 		s = s + "{\"className\":\"MH_ART_BloodStone_Redux\"," + blk + "},";
 		s = s + "{\"className\":\"MH_ART_GoldFish_Redux\"," + blk + "},";
 		s = s + "{\"className\":\"MH_ART_Kristal_Redux\"," + blk + "},";
@@ -97,6 +92,84 @@ class ArtefactEffectsManager
 		return null;
 	}
 
+	EntityAI GetBeltAttachment(PlayerBase player)
+	{
+		if (!player) return null;
+		GameInventory inv = player.GetHumanInventory();
+		if (!inv) return null;
+		int slotId = InventorySlots.GetSlotIdFromString("Hips");
+		return inv.FindAttachment(slotId);
+	}
+
+	EntityAI GetAttachmentBySlotName(EntityAI parent, string slotName)
+	{
+		if (!parent || !parent.GetInventory()) return null;
+		int slotId = InventorySlots.GetSlotIdFromString(slotName);
+		return parent.GetInventory().FindAttachment(slotId);
+	}
+
+	EntityAI GetFirstArtefactFromBeltContainer(EntityAI container)
+	{
+		if (!container || !container.GetInventory()) return null;
+		int id1 = InventorySlots.GetSlotIdFromString("Artifacts1");
+		int id2 = InventorySlots.GetSlotIdFromString("Artifacts2");
+		int id3 = InventorySlots.GetSlotIdFromString("Artifacts3");
+		int slotCount = container.GetInventory().GetAttachmentSlotsCount();
+		for (int i = 0; i < slotCount; i++)
+		{
+			int slotId = container.GetInventory().GetAttachmentSlotId(i);
+			if (slotId == id1 || slotId == id2 || slotId == id3)
+			{
+				EntityAI att = container.GetInventory().GetAttachmentFromIndex(i);
+				if (att && att.IsKindOf("MH_ART_Redux_Base"))
+					return att;
+			}
+		}
+		return null;
+	}
+
+	void CollectActiveArtefacts(PlayerBase player, array<ref EntityAI> outArtefacts)
+	{
+		if (!player || !m_Config) return;
+
+		EntityAI inHands = player.GetItemInHands();
+		if (inHands && GetEffectsForClass(inHands.GetType()) != null)
+		{
+			outArtefacts.Insert(inHands);
+			return;
+		}
+
+		EntityAI belt = GetBeltAttachment(player);
+		if (!belt || belt.GetType() != "BeltSGEContainer_Sunrise_Belt")
+			return;
+
+		EntityAI container = GetAttachmentBySlotName(belt, "Belt_Cont");
+		if (!container) return;
+
+		string c = container.GetType();
+		if (c != "SGE_Stalker_Belt_Cont1" && c != "SGE_Stalker_Belt_Cont2" && c != "SGE_Stalker_Belt_Cont3")
+			return;
+
+		int id1 = InventorySlots.GetSlotIdFromString("Artifacts1");
+		int id2 = InventorySlots.GetSlotIdFromString("Artifacts2");
+		int id3 = InventorySlots.GetSlotIdFromString("Artifacts3");
+		int slotCount = container.GetInventory().GetAttachmentSlotsCount();
+		for (int i = 0; i < slotCount; i++)
+		{
+			int slotId = container.GetInventory().GetAttachmentSlotId(i);
+			if (slotId == id1 || slotId == id2 || slotId == id3)
+			{
+				EntityAI att = container.GetInventory().GetAttachmentFromIndex(i);
+				if (att && att.IsKindOf("MH_ART_Redux_Base"))
+				{
+					ArtefactEffectEntry ef = GetEffectsForClass(att.GetType());
+					if (ef)
+						outArtefacts.Insert(att);
+				}
+			}
+		}
+	}
+
 	void ApplyEffectsToPlayer(PlayerBase player, ArtefactEffectEntry effects)
 	{
 		if (!player || !effects) return;
@@ -104,7 +177,6 @@ class ArtefactEffectsManager
 		float qty = effects.drainQty;
 		if (qty <= 0) qty = 1.0;
 
-		// Health, Blood, Shock : API DayZ = AddHealth(zone, type, amount)
 		if (effects.enablehealth != 0 && effects.health != 0)
 			player.AddHealth("GlobalHealth", "Health", effects.health * qty);
 
@@ -114,7 +186,16 @@ class ArtefactEffectsManager
 		if (effects.enableshock != 0 && effects.shock != 0)
 			player.AddHealth("GlobalHealth", "Shock", effects.shock * qty);
 
-		// Terje Radiation : malus (ajout) et bonus (réduction)
+		float secondsThisTick = GetTickIntervalMs() / 1000.0;
+
+		if (effects.stamina != 0 && player.GetStatStamina() != null)
+		{
+			float s = player.GetStatStamina().Get();
+			float maxSta = player.GetStatStamina().GetMax();
+			float newSta = Math.Clamp(s + effects.stamina * secondsThisTick * qty, 0, maxSta);
+			player.GetStatStamina().Set(newSta);
+		}
+
 		if (player.GetTerjeStats() != null)
 		{
 			if (effects.radiation != 0)
@@ -124,35 +205,84 @@ class ArtefactEffectsManager
 				float acc = player.GetTerjeStats().GetRadiationAccumulated();
 				player.GetTerjeStats().SetRadiationAccumulated(Math.Max(0, acc - effects.radiationReduction * qty));
 			}
-			// Terje Medicine : septicémie (tirage au sort par tick)
-			if (effects.sepsisChance > 0 && effects.sepsisAmount > 0 && Math.RandomFloat(0, 100) < effects.sepsisChance)
+			float add = 0;
+			if (effects.sepsisAmount != 0)
 			{
-				float v = player.GetTerjeStats().GetSepsisValue() + effects.sepsisAmount * qty;
-				player.GetTerjeStats().SetSepsisValue(v);
+				add = effects.sepsisAmount * secondsThisTick;
+				player.GetTerjeStats().SetSepsisValue(Math.Clamp(player.GetTerjeStats().GetSepsisValue() + add, 0, 1000));
 			}
+			if (effects.pain != 0)
+			{
+				add = effects.pain * secondsThisTick;
+				player.GetTerjeStats().SetPainValue(Math.Clamp(player.GetTerjeStats().GetPainValue() + add, 0, 1000));
+			}
+			if (effects.influenza != 0)
+			{
+				add = effects.influenza * secondsThisTick;
+				player.GetTerjeStats().SetInfluenzaValue(Math.Clamp(player.GetTerjeStats().GetInfluenzaValue() + add, 0, 1000));
+			}
+			if (effects.overdose != 0)
+			{
+				add = effects.overdose * secondsThisTick;
+				player.GetTerjeStats().SetOverdoseValue(Math.Clamp(player.GetTerjeStats().GetOverdoseValue() + add, 0, 1000));
+			}
+			if (effects.poison != 0)
+			{
+				add = effects.poison * secondsThisTick;
+				player.GetTerjeStats().SetPoisonValue(Math.Clamp(player.GetTerjeStats().GetPoisonValue() + add, 0, 1000));
+			}
+			if (effects.biohazard != 0)
+			{
+				add = effects.biohazard * secondsThisTick;
+				player.GetTerjeStats().SetBiohazardValue(Math.Clamp(player.GetTerjeStats().GetBiohazardValue() + add, 0, 1000));
+			}
+			if (effects.zVirus != 0)
+			{
+				add = effects.zVirus * secondsThisTick;
+				player.GetTerjeStats().SetZVirusValue(Math.Clamp(player.GetTerjeStats().GetZVirusValue() + add, 0, 1000));
+			}
+			if (effects.contusion != 0)
+			{
+				add = effects.contusion * secondsThisTick;
+				player.GetTerjeStats().SetContusionValue(Math.Clamp(player.GetTerjeStats().GetContusionValue() + add, 0, 1000));
+			}
+			if (effects.hematomas != 0)
+			{
+				add = effects.hematomas * secondsThisTick;
+				player.GetTerjeStats().SetHematomas(Math.Clamp(player.GetTerjeStats().GetHematomas() + add, 0, 100));
+			}
+			if (effects.mind != 0)
+			{
+				add = effects.mind * secondsThisTick;
+				player.GetTerjeStats().SetMindValue(Math.Clamp(player.GetTerjeStats().GetMindValue() + add, 0, 1000));
+			}
+			if (effects.sleeping != 0)
+			{
+				add = effects.sleeping * secondsThisTick;
+				player.GetTerjeStats().SetSleepingValue(Math.Clamp(player.GetTerjeStats().GetSleepingValue() + add, 0, 1000));
+			}
+			if (effects.rabies != 0)
+			{
+				add = effects.rabies * secondsThisTick;
+				player.GetTerjeStats().SetRabiesValue(Math.Clamp(player.GetTerjeStats().GetRabiesValue() + add, 0, 1000));
+			}
+			if (effects.stubWounds != 0)
+			{
+				int stubs = player.GetTerjeStats().GetStubWounds() + effects.stubWounds;
+				player.GetTerjeStats().SetStubWounds(Math.Max(0, stubs));
+			}
+			if (effects.viscera == 0 || effects.viscera == 1)
+				player.GetTerjeStats().SetViscera(effects.viscera == 1);
+			if (effects.painLevel >= 0 && effects.painLevel <= 3)
+				player.GetTerjeStats().SetPainLevel(effects.painLevel);
 		}
 
-		// Stamina : GetStatStamina() retourne un objet stat (Get/Set/GetMax), pas de variable typée pour éviter erreur template
-		if (effects.stamina != 0 && player.GetStatStamina() != null)
-		{
-			float s = player.GetStatStamina().Get();
-			float maxSta = player.GetStatStamina().GetMax();
-			player.GetStatStamina().Set(Math.Clamp(s + effects.stamina * qty, 0, maxSta));
-		}
-
-		// Hydratation : delta eau (négatif = déshydratation)
-		if (effects.hydration != 0 && player.GetStatWater() != null)
+		if (effects.enablewater != 0 && effects.water != 0 && player.GetStatWater() != null)
 		{
 			float w = player.GetStatWater().Get();
 			float maxWat = player.GetStatWater().GetMax();
-			player.GetStatWater().Set(Math.Clamp(w + effects.hydration * qty, 0, maxWat));
+			player.GetStatWater().Set(Math.Clamp(w + effects.water * qty, 0, maxWat));
 		}
-
-		// Food (Energy) et Water (legacy) : via AddHealth si supporté
-		if (effects.enablefood != 0 && effects.food != 0)
-			player.AddHealth("GlobalHealth", "Energy", effects.food * qty);
-		if (effects.enablewater != 0 && effects.water != 0)
-			player.AddHealth("GlobalHealth", "Water", effects.water * qty);
 	}
 
 	void ServerTick()
@@ -171,13 +301,15 @@ class ArtefactEffectsManager
 			PlayerBase player = PlayerBase.Cast(players.Get(i));
 			if (!player || !player.IsAlive()) continue;
 
-			EntityAI itemInHands = player.GetItemInHands();
-			if (!itemInHands) continue;
-
-			string className = itemInHands.GetType();
-			ArtefactEffectEntry effects = GetEffectsForClass(className);
-			if (effects)
-				ApplyEffectsToPlayer(player, effects);
+			array<ref EntityAI> activeArtefacts = new array<ref EntityAI>();
+			CollectActiveArtefacts(player, activeArtefacts);
+			for (int j = 0; j < activeArtefacts.Count(); j++)
+			{
+				EntityAI artefact = activeArtefacts.Get(j);
+				ArtefactEffectEntry effects = GetEffectsForClass(artefact.GetType());
+				if (effects)
+					ApplyEffectsToPlayer(player, effects);
+			}
 		}
 	}
 

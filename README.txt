@@ -51,3 +51,22 @@ STRUCTURE DU MOD
 
   Si votre version de DayZ n'a pas PlayerBase.GetItemInHands(), remplacer dans ArtefactEffectsManager.c
   par la méthode appropriée (ex. GetHumanInventory().GetEntityInHands() selon la doc de votre version).
+
+EFFETS PAR ARTEFACT (résumé)
+----------------------------
+
+  Artefact        | Bonus (effet dans le mod)              | Malus (effet dans le mod)
+  ----------------|----------------------------------------|------------------------------------------
+  Busi            | Regen sang, réduction radiation        | Radiation faible, fatigue, sepsis ~4 %
+  Battery         | Stamina +, résistance choc (shock)     | Radiation
+  BloodStone      | Regen sang                             | Radiation constante, sepsis 5 %
+  Soul            | Regen santé                             | Radiation modérée
+  FireBall        | Regen sang (cautérisation)              | Radiation faible, déshydratation (eau)
+  GoldFish        | Endurance (stamina +)                   | Ponction vie, radiation faible
+  Gravi           | —                                      | Radiation faible, fatigue
+  Kristal         | Réduction absorption radiations        | Émet radiations, fatigue
+  Meduza          | —                                      | Ponction vie, fatigue
+  Compas          | —                                      | Aucun (à définir)
+  Monolith        | Protection radiations                  | Ponction vie, fatigue
+
+

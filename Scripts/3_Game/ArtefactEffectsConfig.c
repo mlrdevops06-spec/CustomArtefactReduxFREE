@@ -20,11 +20,23 @@ class ArtefactEffectEntry
 	float radiationReduction;  // bonus : réduction de radiation par tick (> 0)
 	// Stamina : bonus ou malus par tick (négatif = fatigue)
 	float stamina;
-	// Terje Medicine : septicémie (si TerjeMedicine chargé)
-	float sepsisChance;        // chance 0–100 par tick de déclencher
-	float sepsisAmount;        // valeur ajoutée à la sepsis quand déclenchée
-	// Hydratation : delta eau par tick (négatif = déshydratation)
-	float hydration;
+	// Terje Medicine (si TerjeMedicine chargé) — valeurs par seconde
+	float sepsisAmount;        // septicémie
+	float pain;                // douleur
+	float influenza;           // grippe
+	float overdose;            // overdose
+	float poison;              // poison / toxique
+	float biohazard;           // biohazard
+	float zVirus;              // virus zombie
+	float contusion;           // contusion
+	float hematomas;           // hématomes
+	float mind;                // mental / psy
+	float sleeping;            // fatigue / sommeil
+	float rabies;              // rage
+	// Terje Medicine — entiers / booléen
+	int stubWounds;            // plaies par éclat : delta par tick (négatif = retirer)
+	int viscera;               // viscères : 0 = false, 1 = true (appliqué chaque tick)
+	int painLevel;             // niveau douleur 0–3 ; -1 = ne pas modifier
 }
 
 class ArtefactEffectsConfigData
