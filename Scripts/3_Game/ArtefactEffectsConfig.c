@@ -43,4 +43,21 @@ class ArtefactEffectsConfigData
 {
 	float tickIntervalSeconds;
 	ref array<ref ArtefactEffectEntry> artefacts;
+	ref CompassTeleportConfig compassTeleport;
+}
+
+class CompassTeleportLocation
+{
+	string name;
+	float x;
+	float y;
+	float z;
+}
+
+class CompassTeleportConfig
+{
+	int enabled;
+	int randomLocation;
+	int cooldownSeconds;
+	ref array<ref CompassTeleportLocation> locations;
 }

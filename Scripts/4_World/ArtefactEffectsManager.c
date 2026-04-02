@@ -6,6 +6,7 @@ class ArtefactEffectsManager
 	protected ref ArtefactEffectsConfigData m_Config;
 	protected float m_LastTickTime;
 	protected int m_TickIntervalMs;
+	protected ref map<string, int> m_LastCompassTeleportByPlayer;
 
 	static ref ArtefactEffectsManager g_ArtefactEffectsManager;
 
@@ -14,6 +15,7 @@ class ArtefactEffectsManager
 		m_Config = null;
 		m_LastTickTime = 0;
 		m_TickIntervalMs = 1000;
+		m_LastCompassTeleportByPlayer = new map<string, int>();
 		LoadConfig();
 	}
 
@@ -31,8 +33,8 @@ class ArtefactEffectsManager
 		s = s + "{\"className\":\"MH_ART_Soul_Redux\"," + blk + "},";
 		s = s + "{\"className\":\"MH_ART_Meduza_Redux\"," + blk + "},";
 		s = s + "{\"className\":\"MH_ART_Monolith_Redux\"," + blk + "},";
-		s = s + "{\"className\":\"MH_ART_Compas_Redux\"," + blk + "}";
-		s = s + "]}";
+		s = s + "{\"className\":\"MH_ART_Compas_Redux\"," + blk + "}],";
+		s = s + "\"compassTeleport\":{\"enabled\":0,\"randomLocation\":1,\"cooldownSeconds\":60,\"locations\":[{\"name\":\"Center\",\"x\":7500,\"y\":0,\"z\":7500}]}}";
 		return s;
 	}
 
@@ -128,7 +130,7 @@ class ArtefactEffectsManager
 		return null;
 	}
 
-	void CollectActiveArtefacts(PlayerBase player, array<ref EntityAI> outArtefacts)
+	void CollectActiveArtefacts(PlayerBase player, array<EntityAI> outArtefacts)
 	{
 		if (!player || !m_Config) return;
 
@@ -194,6 +196,13 @@ class ArtefactEffectsManager
 			float maxSta = player.GetStatStamina().GetMax();
 			float newSta = Math.Clamp(s + effects.stamina * secondsThisTick * qty, 0, maxSta);
 			player.GetStatStamina().Set(newSta);
+		}
+
+		if (effects.enablefood != 0 && effects.food != 0 && player.GetStatEnergy() != null)
+		{
+			float e = player.GetStatEnergy().Get();
+			float maxE = player.GetStatEnergy().GetMax();
+			player.GetStatEnergy().Set(Math.Clamp(e + effects.food * qty, 0, maxE));
 		}
 
 		if (player.GetTerjeStats() != null)
@@ -301,7 +310,7 @@ class ArtefactEffectsManager
 			PlayerBase player = PlayerBase.Cast(players.Get(i));
 			if (!player || !player.IsAlive()) continue;
 
-			array<ref EntityAI> activeArtefacts = new array<ref EntityAI>();
+			array<EntityAI> activeArtefacts = new array<EntityAI>();
 			CollectActiveArtefacts(player, activeArtefacts);
 			for (int j = 0; j < activeArtefacts.Count(); j++)
 			{
@@ -316,5 +325,102 @@ class ArtefactEffectsManager
 	int GetTickIntervalMs()
 	{
 		return m_TickIntervalMs;
+	}
+
+	string GetPlayerTeleportKey(PlayerBase player)
+	{
+		if (!player)
+			return string.Empty;
+
+		PlayerIdentity id = player.GetIdentity();
+		if (id)
+		{
+			string pid = id.GetPlainId();
+			if (pid != string.Empty)
+				return pid;
+		}
+
+		return player.ToString();
+	}
+
+	bool GetCompassTeleportLocation(out vector targetPos, out string targetName)
+	{
+		targetPos = "0 0 0";
+		targetName = string.Empty;
+
+		if (!m_Config || !m_Config.compassTeleport)
+			return false;
+
+		CompassTeleportConfig tpCfg = m_Config.compassTeleport;
+		if (tpCfg.enabled == 0 || !tpCfg.locations || tpCfg.locations.Count() == 0)
+			return false;
+
+		int idx = 0;
+		if (tpCfg.randomLocation != 0 && tpCfg.locations.Count() > 1)
+			idx = Math.RandomIntInclusive(0, tpCfg.locations.Count() - 1);
+
+		CompassTeleportLocation loc = tpCfg.locations.Get(idx);
+		if (!loc)
+			return false;
+
+		targetPos = Vector(loc.x, loc.y, loc.z);
+		targetName = loc.name;
+		return true;
+	}
+
+	bool TryTeleportWithCompass(PlayerBase player, out string failReason)
+	{
+		failReason = string.Empty;
+
+		if (!GetGame().IsServer() || !player || !player.IsAlive())
+		{
+			failReason = "Teleport indisponible.";
+			return false;
+		}
+
+		EntityAI inHands = player.GetItemInHands();
+		if (!inHands || inHands.GetType() != "MH_ART_Compas_Redux")
+		{
+			failReason = "Tenez la boussole en main.";
+			return false;
+		}
+
+		vector targetPos;
+		string targetName;
+		if (!GetCompassTeleportLocation(targetPos, targetName))
+		{
+			failReason = "Aucune destination configuree.";
+			return false;
+		}
+
+		int cooldownSeconds = 0;
+		if (m_Config && m_Config.compassTeleport)
+			cooldownSeconds = Math.Max(0, m_Config.compassTeleport.cooldownSeconds);
+
+		if (cooldownSeconds > 0)
+		{
+			string key = GetPlayerTeleportKey(player);
+			int lastMs = 0;
+			if (m_LastCompassTeleportByPlayer.Find(key, lastMs))
+			{
+				int nowMs = GetGame().GetTime();
+				int elapsed = nowMs - lastMs;
+				int cooldownMs = cooldownSeconds * 1000;
+				if (elapsed < cooldownMs)
+				{
+					int leftSec = Math.Ceil((cooldownMs - elapsed) / 1000.0);
+					failReason = "Cooldown: " + leftSec.ToString() + "s.";
+					return false;
+				}
+			}
+		}
+
+		player.SetPosition(targetPos);
+
+		string finalKey = GetPlayerTeleportKey(player);
+		m_LastCompassTeleportByPlayer.Set(finalKey, GetGame().GetTime());
+
+		failReason = "tes dans la merde mon con";
+		return true;
 	}
 }
